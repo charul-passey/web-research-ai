@@ -1,197 +1,202 @@
 "use client";
 
-import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { useState, useRef } from "react";
 
-const SAMPLE_JD = `We're looking for a rockstar developer who is a digital native. Must have 5+ years experience (recent grads encouraged to apply). Looking for an aggressive self-starter who can hit the ground running. Native English speaker required. Must be able to work long hours when needed. Ideal candidate will have a degree from a top-tier university. Join our young and energetic team!`;
+const EXAMPLES = [
+  "Compare the top 5 AI coding assistants in 2024",
+  "Best productivity apps for remote teams",
+  "Electric vehicle market analysis and top models",
+  "Top JavaScript frameworks compared: React vs Vue vs Svelte",
+  "Best practices for building a SaaS product from scratch",
+];
 
-type Severity = "high" | "medium" | "low";
-
-interface Issue {
-  phrase: string;
-  category: string;
-  severity: Severity;
-  explanation: string;
-  rewrite: string;
+function renderMarkdown(text: string) {
+  return text
+    .replace(/^### (.+)$/gm, '<h3 class="text-base font-bold text-gray-800 mt-4 mb-1">$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2 class="text-lg font-bold text-gray-900 mt-5 mb-2 border-b pb-1">$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1 class="text-xl font-bold text-gray-900 mt-4 mb-2">$1</h1>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/^- (.+)$/gm, '<li class="ml-4 list-disc text-gray-700">$1</li>')
+    .replace(/^\d+\. (.+)$/gm, '<li class="ml-4 list-decimal text-gray-700">$1</li>')
+    .replace(/^---$/gm, '<hr class="my-4 border-gray-200"/>')
+    .replace(/\n\n/g, '</p><p class="mb-2 text-gray-700">')
+    .replace(/^(?!<[h|l|h|p])(.+)$/gm, '<p class="mb-2 text-gray-700">$1</p>');
 }
 
-interface AnalysisResult {
-  overallScore: number;
-  summary: string;
-  issues: Issue[];
-  positives: string[];
-  topRecommendations: string[];
-}
+export default function WebResearchAI() {
+  const [task, setTask] = useState("");
+  const [output, setOutput] = useState("");
+  const [streaming, setStreaming] = useState(false);
+  const [done, setDone] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const outputRef = useRef<HTMLDivElement>(null);
 
-const severityColor: Record<Severity, string> = {
-  high: "bg-red-100 text-red-800 border-red-200",
-  medium: "bg-yellow-100 text-yellow-800 border-yellow-200",
-  low: "bg-blue-100 text-blue-800 border-blue-200",
-};
+  async function runResearch(t = task) {
+    if (!t.trim() || streaming) return;
+    setTask(t);
+    setOutput("");
+    setDone(false);
+    setStreaming(true);
 
-function scoreLabel(score: number) {
-  if (score >= 90) return { label: "Inclusive", color: "bg-green-100 text-green-800" };
-  if (score >= 75) return { label: "Good", color: "bg-blue-100 text-blue-800" };
-  if (score >= 50) return { label: "Needs Work", color: "bg-yellow-100 text-yellow-800" };
-  return { label: "High Bias Risk", color: "bg-red-100 text-red-800" };
-}
-
-export default function Home() {
-  const [jobDescription, setJobDescription] = useState("");
-  const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-
-  async function analyze() {
-    setLoading(true);
-    setError("");
-    setResult(null);
     try {
-      const res = await fetch("/api/analyze", {
+      const res = await fetch("/api/research", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobDescription }),
+        body: JSON.stringify({ task: t }),
       });
-      if (!res.ok) throw new Error("Analysis failed");
-      const data = await res.json();
-      setResult(data);
-    } catch {
-      setError("Something went wrong. Please check your API key and try again.");
-    } finally {
-      setLoading(false);
+
+      if (!res.body) throw new Error("No response body");
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+
+      while (true) {
+        const { done: d, value } = await reader.read();
+        if (d) break;
+        const chunk = decoder.decode(value, { stream: true });
+        setOutput(prev => prev + chunk);
+        if (outputRef.current) {
+          outputRef.current.scrollTop = outputRef.current.scrollHeight;
+        }
+      }
+    } catch (e) {
+      setOutput(prev => prev + `\n\nError: ${String(e)}`);
     }
+
+    setStreaming(false);
+    setDone(true);
   }
 
-  const { label: scoreText, color: scoreColor } = result ? scoreLabel(result.overallScore) : { label: "", color: "" };
+  function copyReport() {
+    navigator.clipboard.writeText(output);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  }
+
+  function downloadReport() {
+    const blob = new Blob([output], { type: "text/markdown" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `research-${Date.now()}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-6xl mx-auto px-4 py-10">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Job Listing Bias Detector</h1>
-          <p className="text-gray-500 mt-1">Identify language that may discourage qualified candidates from applying</p>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div className="space-y-4">
-            <Card>
-              <CardContent className="pt-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-gray-700">Job Description</label>
-                  <button
-                    className="text-xs text-blue-600 hover:underline"
-                    onClick={() => setJobDescription(SAMPLE_JD)}
-                  >
-                    Try an example
-                  </button>
-                </div>
-                <textarea
-                  className="w-full h-64 p-3 border rounded-md text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Paste your job description here..."
-                  value={jobDescription}
-                  onChange={(e) => setJobDescription(e.target.value)}
-                />
-                <div className="flex items-center justify-between">
-                  <span className="text-xs text-gray-400">{jobDescription.length} characters</span>
-                  <Button onClick={analyze} disabled={!jobDescription.trim() || loading}>
-                    {loading ? "Analyzing..." : "Analyze for Bias"}
-                  </Button>
-                </div>
-                {error && <p className="text-sm text-red-600">{error}</p>}
-              </CardContent>
-            </Card>
-          </div>
-
-          <div className="space-y-4">
-            {!result && !loading && (
-              <div className="flex items-center justify-center h-64 text-gray-400 text-sm">
-                Results will appear here after analysis
-              </div>
-            )}
-            {loading && (
-              <div className="flex items-center justify-center h-64 text-gray-400 text-sm">
-                Analyzing for bias patterns...
-              </div>
-            )}
-            {result && (
-              <>
-                <Card>
-                  <CardContent className="pt-6">
-                    <div className="flex items-center gap-4">
-                      <div className="text-5xl font-bold text-gray-900">{result.overallScore}</div>
-                      <div>
-                        <Badge className={scoreColor}>{scoreText}</Badge>
-                        <p className="text-sm text-gray-600 mt-2">{result.summary}</p>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                {result.issues.length > 0 && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">Flagged Language ({result.issues.length})</CardTitle>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                      {result.issues.map((issue, i) => (
-                        <div key={i} className="space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className={`text-xs px-2 py-0.5 rounded border font-medium ${severityColor[issue.severity]}`}>
-                              {issue.severity}
-                            </span>
-                            <Badge variant="outline" className="text-xs">{issue.category}</Badge>
-                            <span className="text-sm font-medium text-gray-900">"{issue.phrase}"</span>
-                          </div>
-                          <p className="text-xs text-gray-600">{issue.explanation}</p>
-                          <p className="text-xs text-green-700 bg-green-50 rounded px-2 py-1">
-                            Rewrite: {issue.rewrite}
-                          </p>
-                          {i < result.issues.length - 1 && <Separator className="mt-3" />}
-                        </div>
-                      ))}
-                    </CardContent>
-                  </Card>
-                )}
-
-                {result.positives.length > 0 && (
-                  <Card>
-                    <CardHeader>
-                      <CardTitle className="text-base">What Works Well</CardTitle>
-                    </CardHeader>
-                    <CardContent>
-                      <ul className="space-y-1">
-                        {result.positives.map((p, i) => (
-                          <li key={i} className="text-sm text-gray-700 flex gap-2">
-                            <span className="text-green-500">✓</span> {p}
-                          </li>
-                        ))}
-                      </ul>
-                    </CardContent>
-                  </Card>
-                )}
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Top Recommendations</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <ol className="space-y-2">
-                      {result.topRecommendations.map((r, i) => (
-                        <li key={i} className="text-sm text-gray-700 flex gap-2">
-                          <span className="font-bold text-blue-600 shrink-0">{i + 1}.</span> {r}
-                        </li>
-                      ))}
-                    </ol>
-                  </CardContent>
-                </Card>
-              </>
-            )}
+    <main className="min-h-screen bg-gray-50">
+      {/* Header */}
+      <div className="bg-white border-b border-gray-200">
+        <div className="max-w-4xl mx-auto px-6 py-5">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 bg-blue-600 rounded-lg flex items-center justify-center text-white text-lg">🔬</div>
+            <div>
+              <h1 className="text-xl font-bold text-gray-900">Web Research AI</h1>
+              <p className="text-xs text-gray-500">AI agent that researches any topic and writes a structured report</p>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+
+      <div className="max-w-4xl mx-auto px-6 py-8">
+        {/* Input card */}
+        <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-6 mb-6">
+          <label className="block text-sm font-semibold text-gray-700 mb-2">Research task</label>
+          <textarea
+            className="w-full border border-gray-200 rounded-lg px-4 py-3 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            rows={3}
+            placeholder="e.g. Compare the top 5 AI coding assistants for professional developers"
+            value={task}
+            onChange={e => setTask(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) runResearch(); }}
+          />
+          <div className="flex items-center justify-between mt-3">
+            <span className="text-xs text-gray-400">⌘+Enter to run</span>
+            <button
+              onClick={() => runResearch()}
+              disabled={!task.trim() || streaming}
+              className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 disabled:text-gray-400 text-white font-semibold px-5 py-2 rounded-lg text-sm transition-colors"
+            >
+              {streaming ? "Researching..." : "Start Research"}
+            </button>
+          </div>
+
+          {/* Example chips */}
+          <div className="mt-4">
+            <p className="text-xs text-gray-400 mb-2">Try an example:</p>
+            <div className="flex flex-wrap gap-2">
+              {EXAMPLES.map(ex => (
+                <button
+                  key={ex}
+                  onClick={() => runResearch(ex)}
+                  disabled={streaming}
+                  className="text-xs bg-blue-50 hover:bg-blue-100 text-blue-700 px-3 py-1.5 rounded-full border border-blue-200 transition-colors disabled:opacity-50"
+                >
+                  {ex}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Output panel */}
+        {(output || streaming) && (
+          <div className="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3 border-b border-gray-100 bg-gray-50">
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold text-gray-700">Research Report</span>
+                {streaming && (
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-blue-600">
+                    <span className="w-1.5 h-1.5 bg-blue-500 rounded-full animate-pulse" />
+                    LIVE
+                  </span>
+                )}
+                {done && <span className="text-xs text-green-600 font-medium">✓ Complete</span>}
+              </div>
+              {done && (
+                <div className="flex gap-2">
+                  <button onClick={copyReport}
+                    className="text-xs bg-white border border-gray-200 hover:bg-gray-50 text-gray-600 px-3 py-1.5 rounded-lg transition-colors">
+                    {copied ? "Copied!" : "Copy"}
+                  </button>
+                  <button onClick={downloadReport}
+                    className="text-xs bg-white border border-gray-200 hover:bg-gray-50 text-gray-600 px-3 py-1.5 rounded-lg transition-colors">
+                    Download .md
+                  </button>
+                  <button onClick={() => { setOutput(""); setDone(false); setTask(""); }}
+                    className="text-xs bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded-lg transition-colors">
+                    New Research
+                  </button>
+                </div>
+              )}
+            </div>
+            <div
+              ref={outputRef}
+              className="p-6 max-h-[600px] overflow-y-auto font-mono text-sm text-gray-700 whitespace-pre-wrap leading-relaxed"
+            >
+              {output}
+              {streaming && <span className="inline-block w-2 h-4 bg-blue-500 ml-0.5 animate-pulse" />}
+            </div>
+          </div>
+        )}
+
+        {/* How it works */}
+        {!output && !streaming && (
+          <div className="grid grid-cols-3 gap-4 mt-4">
+            {[
+              { icon: "🧠", title: "Plans queries", desc: "Breaks your task into targeted search queries" },
+              { icon: "🌐", title: "Fetches sources", desc: "Uses Firecrawl to pull live web content" },
+              { icon: "📝", title: "Writes report", desc: "Synthesizes findings into a structured report" },
+            ].map(s => (
+              <div key={s.title} className="bg-white rounded-xl border border-gray-200 p-4 text-center">
+                <div className="text-2xl mb-2">{s.icon}</div>
+                <div className="text-sm font-semibold text-gray-800 mb-1">{s.title}</div>
+                <div className="text-xs text-gray-500">{s.desc}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </main>
   );
 }
